@@ -1,0 +1,21 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { createApp } = require('../app/API/crud');
+test('CRUD validates input and preserves unique IDs', async t => {
+  const server = createApp().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/users';
+  const send = (url, method, body) => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await send(base, 'POST', { name: '' })).status, 400);
+  const first = await send(base, 'POST', { name: 'New' });
+  assert.equal(first.status, 201);
+  const u = await first.json();
+  assert.equal((await fetch(base + '/' + u.id, { method: 'DELETE' })).status, 204);
+  const next = await (await send(base, 'POST', { name: 'Another' })).json();
+  assert.ok(next.id > u.id);
+  assert.equal((await send(base + '/' + next.id, 'PATCH', { name: 'Updated' })).status, 200);
+  assert.equal((await (await fetch(base + '/' + next.id)).json()).name, 'Updated');
+  assert.equal((await fetch(base + '/999', { method: 'DELETE' })).status, 404);
+});

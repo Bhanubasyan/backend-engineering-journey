@@ -1,0 +1,28 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const net = require('node:net');
+const { createServer } = require('../app/main');
+test('HTTP routes, headers, unicode and fragmented requests', async t => {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  assert.equal((await fetch(base)).status, 200);
+  assert.equal((await fetch(base + '/unknown')).status, 404);
+  assert.equal(await (await fetch(base + '/user-agent', { headers: { 'User-Agent': 'demo' } })).text(), 'demo');
+  const echo = await fetch(base + '/echo/%E2%9C%93');
+  assert.equal(echo.headers.get('content-length'), '3');
+  assert.equal(await echo.text(), '✓');
+  assert.equal((await fetch(base + '/echo/%ZZ')).status, 400);
+  assert.equal((await fetch(base, { method: 'POST' })).status, 405);
+  const socket = net.connect(server.address().port, '127.0.0.1');
+  await once(socket, 'connect');
+  let response = '';
+  socket.on('data', chunk => response += chunk);
+  socket.write('GET /echo/split HTTP/1.1\r\nHost: local');
+  socket.write('host\r\n\r\n');
+  await once(socket, 'end');
+  assert.match(response, /200 OK/);
+  assert.ok(response.endsWith('split'));
+});
